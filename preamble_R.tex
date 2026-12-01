@@ -1,0 +1,67 @@
+% ── Encodage ─────────────────────────────────────────────────
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+
+% ── Police Computer Modern (identique à l'exemple) ───────────
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% ── Mise en page ─────────────────────────────────────────────
+\setlength{\parindent}{1.5em}
+\setlength{\parskip}{0pt}
+
+% ── Mathématiques ─────────────────────────────────────────────
+\usepackage{amsmath,amssymb}
+
+% ── Figures ──────────────────────────────────────────────────
+\usepackage{float}
+\usepackage[labelfont=sc, labelsep=endash, font=small]{caption}
+\usepackage{graphicx}
+
+% ── Tableaux ─────────────────────────────────────────────────
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+
+% ── Code monospace (style identique à l'exemple) ─────────────
+\usepackage{xcolor}
+\definecolor{codebg}{gray}{0.92}
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, framerule=0.3pt,
+  breaklines=true, showstringspaces=false
+}
+% Chunks knitr
+\renewenvironment{Shaded}
+  {\vspace{2pt}\begin{snugshade}}
+  {\end{snugshade}\vspace{2pt}}
+\usepackage{framed}
+\definecolor{shadecolor}{gray}{0.92}
+
+% ── Titres identiques à l'exemple (Computer Modern, gras) ────
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{1em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape}{\thesubsubsection}{1em}{}
+\titlespacing{\section}{0pt}{18pt}{6pt}
+\titlespacing{\subsection}{0pt}{12pt}{4pt}
+\titlespacing{\subsubsection}{0pt}{8pt}{2pt}
+
+% ── Table des matières ────────────────────────────────────────
+\usepackage{tocloft}
+\setlength{\cftbeforesecskip}{4pt}
+
+% ── Numérotation des pages (centré, bas) ─────────────────────
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\thepage}
+
+% ── Liens hypertexte en rouge (comme l'exemple) ───────────────
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=red!70!black,
+            citecolor=red!70!black, urlcolor=red!70!black}

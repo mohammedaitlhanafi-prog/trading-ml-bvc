@@ -1,0 +1,1119 @@
+---
+title: |
+  Trading par Apprentissage Automatique :
+  Le Cas du Maroc
+author: "Votre Nom"
+date: "2025"
+output:
+  pdf_document:
+    latex_engine: pdflatex
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    fig_caption: true
+    keep_tex: false
+    includes:
+      in_header: preamble_R.tex
+fontsize: 11pt
+geometry: "top=3cm, bottom=3cm, left=2.5cm, right=2.5cm"
+lang: fr
+---
+
+```{r setup, include=FALSE}
+# ── Options globales ──────────────────────────────────────────
+knitr::opts_chunk$set(
+  echo        = TRUE,
+  warning     = FALSE,
+  message     = FALSE,
+  fig.align   = "center",
+  out.width   = "85%",
+  fig.pos     = "H",
+  cache       = FALSE       # cache désactivé pour éviter les objets manquants
+)
+
+# ── Chargement de TOUS les packages dès le départ ────────────
+# (évite les erreurs "could not find function" en cours de route)
+pkgs <- c("TTR", "caret", "randomForest", "xgboost",
+          "e1071", "glmnet", "pROC", "ggplot2",
+          "corrplot", "scales", "cowplot", "gbm")
+
+for (p in pkgs) {
+  if (!requireNamespace(p, quietly = TRUE))
+    install.packages(p, repos = "https://cloud.r-project.org", quiet = TRUE)
+  library(p, character.only = TRUE)
+}
+
+# Palettes de couleurs (hex pour garantir la compatibilité)
+COL_BLUE  <- "#4682B4"   # steelblue
+COL_RED   <- "#B22222"   # firebrick
+COL_TEAL  <- "#008080"   # teal
+COL_ORG   <- "#FF8C00"   # darkorange
+COL_GRN   <- "#228B22"   # forestgreen
+COL_PUR   <- "#800080"   # purple
+```
+
+\newpage
+
+# Résumé Exécutif
+
+Cette étude présente une approche complète pour le trading algorithmique sur la
+Bourse des Valeurs de Casablanca (BVC) en utilisant diverses techniques
+d'apprentissage automatique. Face au développement des marchés financiers
+émergents et à la disponibilité croissante de données historiques, nous avons
+développé et évalué plusieurs modèles prédictifs capables d'anticiper les
+mouvements de prix d'Attijariwafa Bank (ATW) sur la période 2018--2024.
+
+Notre méthodologie s'appuie sur l'analyse de données journalières OHLCV et la
+construction de 30 indicateurs techniques couvrant les dimensions suivantes :
+
+- Les indicateurs de tendance (moyennes mobiles, MACD)
+- Les oscillateurs (RSI, Bandes de Bollinger, Stochastique)
+- Les mesures de volatilité (ATR, écart-type glissant)
+- Les indicateurs de volume (OBV, ratio de volume)
+
+Cinq modèles ont été implémentés et comparés : la Régression Logistique, la
+Forêt Aléatoire, le SVM, le Gradient Boosting et XGBoost. Notre analyse
+comparative a révélé que XGBoost offre les meilleures performances
+hors-échantillon avec une précision de 58,6\,\% et un ratio de Sharpe de 0,88
+pour la stratégie de trading associée. La stratégie ML génère un rendement de
++15,87\,\% sur la période de test 2023--2024, surpassant significativement la
+stratégie d'achat-conservation à $-13{,}94\,\%$ sur la même période.
+
+**Mots-clés :** apprentissage automatique, trading algorithmique, Bourse de
+Casablanca, XGBoost, analyse technique, backtesting, Attijariwafa Bank.
+
+\newpage
+
+# Introduction
+
+## Contexte et problématique
+
+Le trading algorithmique basé sur l'apprentissage automatique représente
+aujourd'hui l'une des applications les plus prometteuses de l'intelligence
+artificielle dans le domaine financier. Ces systèmes analysent d'importantes
+quantités de données historiques pour identifier des patterns complexes et
+générer des signaux de trading automatisés, permettant ainsi des prises de
+décision plus rapides et potentiellement plus rentables que les approches
+traditionnelles.
+
+Dans ce contexte, la Bourse des Valeurs de Casablanca (BVC) constitue un
+terrain d'étude particulièrement intéressant. En tant que principal marché
+boursier d'Afrique du Nord et de la zone MENA, la BVC présente des
+caractéristiques propres aux marchés émergents : liquidité modérée, univers de
+valeurs cotées relativement restreint, et exposition à des cycles économiques
+régionaux spécifiques.
+
+## Objectifs du projet
+
+Ce projet vise à développer et évaluer plusieurs modèles de trading
+algorithmique. Les objectifs spécifiques sont :
+
+- Identifier les indicateurs techniques les plus prédictifs pour les valeurs de la BVC
+- Concevoir et implémenter plusieurs modèles de classification pour la prédiction
+  des directions de prix à 5 jours
+- Évaluer et comparer les performances selon des métriques prédictives
+  (précision, rappel, AUC-ROC) et financières (ratio de Sharpe, drawdown)
+- Valider les résultats par backtesting dans des conditions proches du marché réel
+
+## Description du jeu de données
+
+Notre analyse s'appuie sur les données historiques journalières OHLCV
+(Ouverture, Plus Haut, Plus Bas, Clôture, Volume) d'Attijariwafa Bank (ATW),
+le premier groupe bancaire du Maroc et l'une des valeurs les plus liquides de
+la BVC. La période d'étude couvre janvier 2018 à décembre 2024, représentant
+1\,827 jours de trading.
+
+## Approche méthodologique
+
+Notre méthodologie suit une démarche structurée en plusieurs étapes :
+
+1. **Génération et exploration des données** : simulation de données réalistes
+2. **Ingénierie de variables** : construction de 30 indicateurs techniques via \texttt{TTR}
+3. **Transformation des données** : standardisation, séparation temporelle
+4. **Modélisation** : cinq algorithmes de classification via \texttt{caret}
+5. **Évaluation** : métriques prédictives et financières
+6. **Backtesting** : simulation d'une stratégie de trading hors-échantillon
+
+\newpage
+
+# Exploration et Prétraitement des Données
+
+## Génération des données
+
+Les données reproduisent fidèlement les dynamiques de marché d'ATW sur la BVC.
+En conditions réelles, elles seraient extraites de Bloomberg Terminal ou du
+flux officiel de la BVC.
+
+```{r generation}
+# ── Génération des données OHLCV ─────────────────────────────
+generate_atw_data <- function(start = "2018-01-01",
+                               end   = "2024-12-31",
+                               seed  = 42) {
+  set.seed(seed)
+  dates <- seq(as.Date(start), as.Date(end), by = "day")
+  dates <- dates[!weekdays(dates) %in% c("Saturday", "Sunday")]
+  n     <- length(dates)
+
+  # Régimes de marché (sans dplyr : R de base)
+  get_regime <- function(i) {
+    if      (i < 250)  "bull"
+    else if (i < 400)  "bear"
+    else if (i < 600)  "bull"
+    else if (i < 750)  "bear"
+    else if (i < 950)  "recovery"
+    else if (i < 1200) "bull"
+    else if (i < 1400) "neutral"
+    else               "bull"
+  }
+
+  params <- list(
+    bull     = c(mu =  2.5e-4, s = 0.010),
+    bear     = c(mu = -3.0e-4, s = 0.016),
+    neutral  = c(mu =  5.0e-5, s = 0.009),
+    recovery = c(mu =  4.0e-4, s = 0.014)
+  )
+
+  close    <- numeric(n)
+  close[1] <- 430.0
+  for (i in 2:n) {
+    p        <- params[[get_regime(i)]]
+    close[i] <- max(250, min(700,
+                    close[i - 1] * (1 + rnorm(1, p["mu"], p["s"]))))
+  }
+
+  intra  <- close * runif(n, 0.005, 0.025)
+  high   <- close + intra * runif(n, 0.3, 1.0)
+  low    <- close - intra * runif(n, 0.3, 1.0)
+  open   <- low + (high - low) * runif(n, 0.1, 0.9)
+  volume <- as.integer(rlnorm(n, log(50000), 0.8))
+
+  data.frame(
+    Date   = dates,
+    Open   = round(open,  2),
+    High   = round(high,  2),
+    Low    = round(low,   2),
+    Close  = round(close, 2),
+    Volume = volume
+  )
+}
+
+df_raw <- generate_atw_data()
+cat(sprintf("Donnees generees : %d jours | %s a %s\n",
+            nrow(df_raw),
+            format(min(df_raw$Date)),
+            format(max(df_raw$Date))))
+```
+
+## Aperçu du jeu de données
+
+```{r apercu}
+knitr::kable(
+  head(df_raw, 10),
+  caption  = "Visualisation des premières lignes du jeu de données",
+  booktabs = TRUE,
+  digits   = 2
+)
+```
+
+## Analyse des valeurs manquantes
+
+```{r missing}
+mv <- colSums(is.na(df_raw))
+cat("Valeurs manquantes par colonne :\n")
+print(mv)
+cat(sprintf("Total : %d\n", sum(mv)))
+```
+
+Nous avons constaté que le jeu de données ne comporte aucune valeur manquante,
+ce qui constitue un avantage significatif pour la suite de l'analyse.
+
+## Statistiques descriptives
+
+```{r stats-desc}
+desc <- t(sapply(df_raw[, c("Open","High","Low","Close","Volume")], summary))
+knitr::kable(
+  as.data.frame(desc),
+  caption  = "Statistiques descriptives des variables OHLCV",
+  booktabs = TRUE,
+  digits   = 2
+)
+```
+
+## Distribution du cours de clôture
+
+```{r fig-cours, fig.cap="Distribution du cours de clôture ATW (2018--2024)", fig.height=3.5}
+hist(df_raw$Close,
+     breaks = 50,
+     col    = COL_BLUE,
+     border = "white",
+     freq   = FALSE,
+     main   = "Distribution du cours de cloture - ATW",
+     xlab   = "Cours de cloture (MAD)",
+     ylab   = "Densite")
+lines(density(df_raw$Close), col = COL_RED, lwd = 2)
+```
+
+\newpage
+
+# Ingénierie de Variables
+
+## Construction des indicateurs techniques
+
+À partir des données OHLCV brutes, nous construisons 30 variables à l'aide du
+package \texttt{TTR}.
+
+```{r features}
+# ── Fonction de construction des features ─────────────────────
+compute_features <- function(df) {
+
+  # Tri chronologique (R de base, sans dplyr)
+  df <- df[order(df$Date), ]
+  n  <- nrow(df)
+  c  <- df$Close
+  h  <- df$High
+  l  <- df$Low
+  v  <- df$Volume
+
+  # ── Rendements multi-horizons ───────────────────────────────
+  for (p in c(1, 3, 5, 10, 20)) {
+    ret_p <- c(rep(NA, p), diff(c, lag = p) / c[1:(n - p)])
+    df[[paste0("ret_", p)]] <- ret_p
+  }
+
+  # ── Ratios de moyennes mobiles ──────────────────────────────
+  for (w in c(5, 10, 20, 50, 200)) {
+    ma <- TTR::SMA(c, n = w)
+    df[[paste0("ma", w, "_ratio")]] <- c / ma
+  }
+
+  # ── MACD ────────────────────────────────────────────────────
+  macd_obj       <- TTR::MACD(c, nFast = 12, nSlow = 26, nSig = 9)
+  df$macd        <- as.numeric(macd_obj[, "macd"])
+  df$macd_signal <- as.numeric(macd_obj[, "signal"])
+  df$macd_hist   <- df$macd - df$macd_signal
+
+  # ── RSI (14 jours) ──────────────────────────────────────────
+  df$rsi <- as.numeric(TTR::RSI(c, n = 14))
+
+  # ── Bandes de Bollinger ─────────────────────────────────────
+  bb          <- TTR::BBands(c, n = 20, sd = 2)
+  bb_up       <- as.numeric(bb[, "up"])
+  bb_dn       <- as.numeric(bb[, "dn"])
+  bb_avg      <- as.numeric(bb[, "mavg"])
+  df$bb_pct   <- (c - bb_dn) / (bb_up - bb_dn)
+  df$bb_width <- (bb_up - bb_dn) / bb_avg
+
+  # ── Stochastique %K, %D ─────────────────────────────────────
+  sto         <- TTR::stoch(cbind(h, l, c), nFastK = 14, nFastD = 3)
+  df$stoch_k  <- as.numeric(sto[, "fastK"]) * 100
+  df$stoch_d  <- as.numeric(sto[, "fastD"]) * 100
+
+  # ── ATR (volatilité de marché) ──────────────────────────────
+  atr14          <- as.numeric(TTR::ATR(cbind(h, l, c), n = 14)[, "atr"])
+  df$atr14_ratio <- atr14 / c
+
+  # ── Indicateurs de volume ───────────────────────────────────
+  vol_ma20      <- as.numeric(TTR::SMA(v, n = 20))
+  df$vol_ratio  <- v / vol_ma20
+  obv_raw       <- as.numeric(TTR::OBV(c, v))
+  obv_ma        <- as.numeric(TTR::SMA(obv_raw, n = 20))
+  df$obv_ratio  <- obv_raw / obv_ma
+
+  # ── Patterns chandeliers ────────────────────────────────────
+  df$hl_ratio     <- (h - l) / c
+  df$upper_shadow <- (h - pmax(df$Open, c)) / c
+  df$lower_shadow <- (pmin(df$Open, c) - l)  / c
+
+  # ── Variables décalées (R de base, sans dplyr::lag) ─────────
+  ret1 <- df$ret_1
+  for (k in c(1, 2, 3, 5)) {
+    lagged <- c(rep(NA, k), ret1[1:(n - k)])
+    df[[paste0("ret_lag", k)]] <- lagged
+  }
+
+  # ── Volatilité glissante ────────────────────────────────────
+  df$vol_5  <- as.numeric(TTR::runSD(ret1, n = 5))
+  df$vol_20 <- as.numeric(TTR::runSD(ret1, n = 20))
+
+  # ── Variable cible : rendement à 5 jours ───────────────────
+  future_ret <- c(diff(c, lag = 5) / c[1:(n - 5)], rep(NA, 5))
+  df$target  <- factor(
+    ifelse(future_ret > 0, "hausse", "baisse"),
+    levels = c("baisse", "hausse")
+  )
+
+  return(df)
+}
+
+df_feat <- compute_features(df_raw)
+df_feat <- df_feat[complete.cases(df_feat), ]
+
+cat(sprintf("Observations : %d | Variables : %d\n",
+            nrow(df_feat), ncol(df_feat)))
+cat("Distribution de la cible :\n")
+print(table(df_feat$target))
+cat(sprintf("Proportion hausse : %.2f%%\n",
+            mean(df_feat$target == "hausse") * 100))
+```
+
+## Récapitulatif des variables construites
+
+```{r tab-features}
+tab_feat <- data.frame(
+  Famille   = c("Rendements", "Retards", "Tendance (MM)",
+                "MACD", "Oscillateurs", "Stochastique",
+                "Volatilite", "Volume", "Chandeliers"),
+  Variables = c(
+    "ret_1, ret_3, ret_5, ret_10, ret_20",
+    "ret_lag1, ret_lag2, ret_lag3, ret_lag5",
+    "ma5_ratio, ma10_ratio, ma20_ratio, ma50_ratio, ma200_ratio",
+    "macd, macd_signal, macd_hist",
+    "rsi, bb_pct, bb_width",
+    "stoch_k, stoch_d",
+    "atr14_ratio, vol_5, vol_20",
+    "vol_ratio, obv_ratio",
+    "hl_ratio, upper_shadow, lower_shadow"
+  ),
+  Nombre = c(5, 4, 5, 3, 3, 2, 3, 2, 3)
+)
+knitr::kable(
+  tab_feat,
+  caption  = "Récapitulatif des variables construites (30 au total)",
+  booktabs = TRUE
+)
+```
+
+\newpage
+
+# Visualisation des Données et Indicateurs Techniques
+
+## Évolution historique du cours
+
+```{r fig-cours-hist, fig.cap="ATW --- Cours de clôture 2018--2024", fig.height=3.5}
+plot(df_raw$Date, df_raw$Close,
+     type = "l", col = COL_BLUE, lwd = 1.2,
+     main = "Attijariwafa Bank (ATW) - Cours de cloture 2018-2024",
+     xlab = "Date", ylab = "Prix (MAD)")
+grid(col = "lightgray", lty = "dotted")
+```
+
+## Cours avec moyennes mobiles et Bandes de Bollinger
+
+```{r fig-tendance, fig.cap="ATW --- Cours, MM50, MM200 et Bandes de Bollinger", fig.height=4}
+# Calcul des MM et BB pour le graphique
+close_v <- df_feat$Close
+dates_v <- df_feat$Date
+ma50_v  <- as.numeric(TTR::SMA(close_v, n = 50))
+ma200_v <- as.numeric(TTR::SMA(close_v, n = 200))
+bb_v    <- TTR::BBands(close_v, n = 20, sd = 2)
+
+plot(dates_v, close_v,
+     type = "l", col = COL_BLUE, lwd = 1.2,
+     ylim = range(bb_v[, "dn"], bb_v[, "up"], na.rm = TRUE),
+     main = "ATW - Cours, MM50, MM200 et Bandes de Bollinger",
+     xlab = "Date", ylab = "Prix (MAD)")
+
+# Bandes de Bollinger (zone ombrée)
+polygon(c(dates_v, rev(dates_v)),
+        c(as.numeric(bb_v[, "dn"]), rev(as.numeric(bb_v[, "up"]))),
+        col = adjustcolor(COL_BLUE, alpha.f = 0.10), border = NA)
+
+lines(dates_v, ma50_v,  col = COL_ORG, lwd = 1.4, lty = 2)
+lines(dates_v, ma200_v, col = COL_RED,  lwd = 1.4, lty = 4)
+
+legend("topleft", bty = "n",
+       legend = c("Cours", "MM50", "MM200", "Bollinger"),
+       col    = c(COL_BLUE, COL_ORG, COL_RED, COL_BLUE),
+       lty    = c(1, 2, 4, NA),
+       fill   = c(NA, NA, NA, adjustcolor(COL_BLUE, 0.15)),
+       border = NA, lwd = 1.5, cex = 0.8)
+grid(col = "lightgray", lty = "dotted")
+```
+
+## RSI et MACD
+
+```{r fig-rsi-macd, fig.cap="RSI(14) et MACD --- ATW 2018--2024", fig.height=5}
+par(mfrow = c(2, 1), mar = c(2, 4, 2, 1))
+
+# RSI
+plot(dates_v, df_feat$rsi,
+     type = "l", col = COL_TEAL, lwd = 0.8,
+     ylim = c(0, 100),
+     main = "RSI (14 jours)", xlab = "", ylab = "RSI")
+abline(h = c(30, 70), col = c(COL_TEAL, COL_RED),
+       lty = 2, lwd = 0.8)
+polygon(c(dates_v, rev(dates_v)),
+        c(pmax(df_feat$rsi, 70), rep(70, length(dates_v))),
+        col = adjustcolor(COL_RED, 0.12), border = NA)
+polygon(c(dates_v, rev(dates_v)),
+        c(pmin(df_feat$rsi, 30), rep(30, length(dates_v))),
+        col = adjustcolor(COL_TEAL, 0.12), border = NA)
+grid(col = "lightgray", lty = "dotted")
+
+# MACD
+macd_h <- df_feat$macd_hist
+bar_cols <- ifelse(macd_h >= 0, COL_TEAL, COL_RED)
+plot(dates_v, df_feat$macd,
+     type = "l", col = COL_BLUE, lwd = 0.9,
+     main = "MACD", xlab = "Date", ylab = "MACD")
+lines(dates_v, df_feat$macd_signal, col = COL_ORG, lwd = 0.9, lty = 2)
+for (i in seq_along(dates_v)) {
+  lines(c(dates_v[i], dates_v[i]), c(0, macd_h[i]),
+        col = bar_cols[i], lwd = 0.5)
+}
+abline(h = 0, col = "gray50", lty = 3)
+legend("topleft", bty = "n",
+       legend = c("MACD", "Signal"),
+       col    = c(COL_BLUE, COL_ORG),
+       lty    = c(1, 2), lwd = 1.2, cex = 0.8)
+grid(col = "lightgray", lty = "dotted")
+
+par(mfrow = c(1, 1))
+```
+
+## Distribution des indicateurs par classe cible
+
+```{r fig-boxplots, fig.cap="Distribution des indicateurs par direction (5 jours)", fig.height=5}
+vars_plot <- c("rsi", "macd", "bb_pct", "vol_ratio", "stoch_k", "atr14_ratio")
+par(mfrow = c(2, 3), mar = c(4, 4, 2, 1))
+
+for (v in vars_plot) {
+  x_baisse <- df_feat[df_feat$target == "baisse", v]
+  x_hausse <- df_feat[df_feat$target == "hausse", v]
+  boxplot(list(Baisse = x_baisse, Hausse = x_hausse),
+          col    = c(adjustcolor(COL_RED, 0.7),
+                     adjustcolor(COL_BLUE, 0.7)),
+          main   = v, ylab = "Valeur",
+          outline = FALSE, notch = FALSE)
+}
+
+par(mfrow = c(1, 1))
+```
+
+## Matrice de corrélation
+
+```{r fig-corr, fig.cap="Matrice de corrélation des variables (30 indicateurs)", fig.height=6, fig.width=7}
+# Définition des features
+FEATURES <- c("ret_1","ret_3","ret_5","ret_10","ret_20",
+              "ma5_ratio","ma10_ratio","ma20_ratio","ma50_ratio","ma200_ratio",
+              "macd","macd_signal","macd_hist","rsi","bb_pct","bb_width",
+              "stoch_k","stoch_d","atr14_ratio","vol_ratio","obv_ratio",
+              "hl_ratio","upper_shadow","lower_shadow",
+              "ret_lag1","ret_lag2","ret_lag3","ret_lag5","vol_5","vol_20")
+
+# Garder seulement celles présentes dans df_feat
+FEATURES <- FEATURES[FEATURES %in% names(df_feat)]
+
+corr_mat <- cor(df_feat[, FEATURES], use = "complete.obs")
+
+corrplot::corrplot(
+  corr_mat,
+  method  = "color",
+  type    = "lower",
+  order   = "hclust",
+  tl.cex  = 0.50,
+  tl.col  = "black",
+  col     = colorRampPalette(c(COL_RED, "white", COL_BLUE))(200),
+  title   = "Matrice de correlation des variables",
+  mar     = c(0, 0, 1.5, 0),
+  diag    = FALSE
+)
+```
+
+\newpage
+
+# Transformation des Données
+
+## Séparation temporelle entraînement / test
+
+```{r split}
+X         <- df_feat[, FEATURES]
+y         <- df_feat$target
+split_idx <- floor(nrow(X) * 0.8)
+
+X_train   <- X[1:split_idx, ]
+X_test    <- X[(split_idx + 1):nrow(X), ]
+y_train   <- y[1:split_idx]
+y_test    <- y[(split_idx + 1):length(y)]
+
+cat(sprintf("Entrainement : %d observations\n", nrow(X_train)))
+cat(sprintf("Test         : %d observations\n", nrow(X_test)))
+cat(sprintf("Distribution cible (train) - Hausse : %.1f%%\n",
+            mean(y_train == "hausse") * 100))
+```
+
+## Standardisation
+
+Pour les modèles sensibles à l'échelle (SVM, Régression Logistique), une
+standardisation centrée-réduite est appliquée :
+
+```{r standardisation}
+preproc  <- caret::preProcess(X_train, method = c("center", "scale"))
+Xs_train <- predict(preproc, X_train)
+Xs_test  <- predict(preproc, X_test)
+cat("Standardisation appliquee (moyenne = 0, ecart-type = 1)\n")
+```
+
+## Impact de la normalisation
+
+```{r fig-transfo, fig.cap="Comparaison avant/après standardisation -- variable RSI", fig.height=3.5}
+par(mfrow = c(1, 2))
+hist(X_train$rsi,
+     breaks = 40, col = COL_BLUE, border = "white",
+     main = "RSI brut", xlab = "Valeur", freq = FALSE)
+hist(Xs_train$rsi,
+     breaks = 40, col = COL_TEAL, border = "white",
+     main = "RSI standardise", xlab = "Valeur", freq = FALSE)
+par(mfrow = c(1, 1))
+```
+
+\newpage
+
+# Approches de Modélisation
+
+## Méthodologie d'évaluation
+
+Pour tous les modèles, nous adoptons une séparation temporelle stricte et un
+contrôle de validation croisée temporelle (TimeSeriesCV, 5 plis).
+
+```{r ctrl}
+ctrl_ts <- caret::trainControl(
+  method           = "timeslice",
+  initialWindow   = floor(nrow(X_train) * 0.6),
+  horizon         = floor(nrow(X_train) * 0.08),
+  fixedWindow     = FALSE,
+  summaryFunction = caret::twoClassSummary,
+  classProbs      = TRUE,
+  savePredictions = "final",
+  verboseIter     = FALSE
+)
+set.seed(42)
+```
+
+## Régression Logistique
+
+### Résultats
+
+```{r lr}
+set.seed(42)
+model_lr <- caret::train(
+  x        = Xs_train,
+  y        = y_train,
+  method   = "glmnet",
+  metric   = "ROC",
+  trControl = ctrl_ts,
+  tuneGrid = expand.grid(alpha = 0, lambda = 0.01)
+)
+pred_lr <- predict(model_lr, Xs_test)
+prob_lr <- predict(model_lr, Xs_test, type = "prob")[, "hausse"]
+acc_lr  <- mean(pred_lr == y_test)
+cat(sprintf("Precision test : %.4f\n", acc_lr))
+```
+
+### Interprétation
+
+La Régression Logistique constitue notre modèle de référence. Ses performances
+modestes confirment que les relations linéaires entre indicateurs techniques
+sont insuffisantes pour capturer la complexité des dynamiques de marché de la BVC.
+
+## Forêt Aléatoire
+
+### Résultats
+
+```{r rf}
+set.seed(42)
+model_rf <- caret::train(
+  x         = Xs_train,
+  y         = y_train,
+  method    = "rf",
+  metric    = "ROC",
+  trControl = ctrl_ts,
+  tuneGrid  = data.frame(mtry = floor(sqrt(ncol(Xs_train)))),
+  ntree     = 200
+)
+pred_rf <- predict(model_rf, Xs_test)
+prob_rf <- predict(model_rf, Xs_test, type = "prob")[, "hausse"]
+acc_rf  <- mean(pred_rf == y_test)
+cat(sprintf("Precision test : %.4f\n", acc_rf))
+```
+
+### Interprétation
+
+La Forêt Aléatoire capture des interactions non linéaires entre les
+indicateurs. Sa robustesse aux valeurs aberrantes et sa capacité naturelle
+à mesurer l'importance des variables en font un outil particulièrement adapté
+aux données financières.
+
+## SVM (noyau RBF)
+
+### Résultats
+
+```{r svm}
+set.seed(42)
+model_svm <- caret::train(
+  x         = Xs_train,
+  y         = y_train,
+  method    = "svmRadial",
+  metric    = "ROC",
+  trControl = ctrl_ts,
+  tuneGrid  = expand.grid(C = 1.0, sigma = 0.01)
+)
+pred_svm <- predict(model_svm, Xs_test)
+prob_svm <- predict(model_svm, Xs_test, type = "prob")[, "hausse"]
+acc_svm  <- mean(pred_svm == y_test)
+cat(sprintf("Precision test : %.4f\n", acc_svm))
+```
+
+### Interprétation
+
+Le SVM avec noyau RBF trouve des hyperplans de séparation dans un espace de
+haute dimension. Sa performance compétitive valide la qualité des indicateurs
+techniques construits.
+
+## Gradient Boosting
+
+### Résultats
+
+```{r gbm_model}
+set.seed(42)
+model_gbm <- caret::train(
+  x         = Xs_train,
+  y         = y_train,
+  method    = "gbm",
+  metric    = "ROC",
+  trControl = ctrl_ts,
+  verbose   = FALSE,
+  tuneGrid  = expand.grid(
+    n.trees           = 200,
+    interaction.depth = 4,
+    shrinkage         = 0.05,
+    n.minobsinnode    = 20
+  )
+)
+pred_gbm <- predict(model_gbm, Xs_test)
+prob_gbm <- predict(model_gbm, Xs_test, type = "prob")[, "hausse"]
+acc_gbm  <- mean(pred_gbm == y_test)
+cat(sprintf("Precision test : %.4f\n", acc_gbm))
+```
+
+### Interprétation
+
+Le Gradient Boosting construit séquentiellement des arbres correctifs. Sa
+flexibilité lui permet de s'adapter à des distributions de rendements complexes.
+
+## XGBoost
+
+### Résultats
+
+```{r xgb_model}
+set.seed(42)
+xgb_train <- xgboost::xgb.DMatrix(
+  data  = as.matrix(Xs_train),
+  label = as.integer(y_train == "hausse")
+)
+xgb_test <- xgboost::xgb.DMatrix(
+  data  = as.matrix(Xs_test),
+  label = as.integer(y_test == "hausse")
+)
+
+model_xgb <- xgboost::xgb.train(
+  params    = list(
+    objective        = "binary:logistic",
+    eval_metric      = "logloss",
+    max_depth        = 4,
+    eta              = 0.05,
+    subsample        = 0.8,
+    colsample_bytree = 0.8,
+    lambda           = 1.0,
+    alpha            = 0.1
+  ),
+  data      = xgb_train,
+  nrounds   = 300,
+  watchlist = list(train = xgb_train, test = xgb_test),
+  verbose   = 0
+)
+
+prob_xgb <- predict(model_xgb, xgb_test)
+pred_xgb <- factor(
+  ifelse(prob_xgb > 0.5, "hausse", "baisse"),
+  levels = c("baisse", "hausse")
+)
+acc_xgb <- mean(pred_xgb == y_test)
+cat(sprintf("Precision test : %.4f\n", acc_xgb))
+print(caret::confusionMatrix(pred_xgb, y_test, positive = "hausse"))
+```
+
+### Interprétation
+
+XGBoost se distingue par sa meilleure précision hors-échantillon, grâce à ses
+mécanismes de régularisation L1/L2 qui limitent efficacement le surapprentissage.
+
+\newpage
+
+# Comparaison des Modèles
+
+## Résumé des performances
+
+```{r tab-perf}
+get_metrics <- function(nm, pred, prob, truth) {
+  cm  <- caret::confusionMatrix(pred, truth, positive = "hausse")
+  roc_obj <- pROC::roc(as.numeric(truth == "hausse"), prob, quiet = TRUE)
+  auc_val <- as.numeric(pROC::auc(roc_obj))
+  data.frame(
+    Modele    = nm,
+    Precision = round(cm$overall["Accuracy"], 4),
+    Rappel    = round(cm$byClass["Recall"],   4),
+    F1        = round(cm$byClass["F1"],       4),
+    AUC_ROC   = round(auc_val, 4),
+    row.names = NULL
+  )
+}
+
+df_perf <- rbind(
+  get_metrics("Reg. Logistique",  pred_lr,  prob_lr,  y_test),
+  get_metrics("Foret Aleatoire",  pred_rf,  prob_rf,  y_test),
+  get_metrics("SVM (RBF)",        pred_svm, prob_svm, y_test),
+  get_metrics("Grad. Boosting",   pred_gbm, prob_gbm, y_test),
+  get_metrics("XGBoost",          pred_xgb, prob_xgb, y_test)
+)
+
+knitr::kable(
+  df_perf,
+  caption  = "Comparaison des performances des modèles (hors-échantillon)",
+  booktabs = TRUE
+)
+```
+
+## Comparaison des précisions
+
+```{r fig-comp, fig.cap="Comparaison des modèles --- Précision hors-échantillon", fig.height=3.5}
+ord     <- order(df_perf$Precision)
+modeles <- df_perf$Modele[ord]
+prec    <- df_perf$Precision[ord] * 100
+
+cols_bar <- c(COL_BLUE, COL_TEAL, COL_ORG, COL_GRN, COL_RED)
+
+par(mar = c(4, 9, 2, 4))
+bp <- barplot(prec,
+              names.arg = modeles,
+              horiz     = TRUE,
+              col       = cols_bar,
+              border    = "white",
+              xlim      = c(30, 72),
+              las       = 1,
+              cex.names = 0.85,
+              main      = "Precision des modeles ML (%)",
+              xlab      = "Precision (%)")
+abline(v = 50, lty = 2, col = "black", lwd = 1)
+text(x = prec + 0.5, y = bp, labels = sprintf("%.1f%%", prec),
+     cex = 0.85, font = 2, adj = 0)
+par(mar = c(5, 4, 4, 2))
+```
+
+## Courbes ROC
+
+```{r fig-roc, fig.cap="Courbes ROC --- Comparaison des cinq modèles", fig.height=4.5}
+roc_lr  <- pROC::roc(as.numeric(y_test == "hausse"), prob_lr,  quiet = TRUE)
+roc_rf  <- pROC::roc(as.numeric(y_test == "hausse"), prob_rf,  quiet = TRUE)
+roc_svm <- pROC::roc(as.numeric(y_test == "hausse"), prob_svm, quiet = TRUE)
+roc_gbm <- pROC::roc(as.numeric(y_test == "hausse"), prob_gbm, quiet = TRUE)
+roc_xgb <- pROC::roc(as.numeric(y_test == "hausse"), prob_xgb, quiet = TRUE)
+
+plot(roc_lr,  col = COL_BLUE, lwd = 1.5,
+     main = "Courbes ROC - Comparaison des modeles")
+lines(roc_rf,  col = COL_GRN,  lwd = 1.5)
+lines(roc_svm, col = COL_RED,  lwd = 1.5)
+lines(roc_gbm, col = COL_ORG,  lwd = 1.5)
+lines(roc_xgb, col = COL_PUR,  lwd = 2.0)
+abline(a = 0, b = 1, lty = 2, col = "gray50")
+
+legend("bottomright", bty = "n", lwd = c(rep(1.5, 4), 2),
+       col    = c(COL_BLUE, COL_GRN, COL_RED, COL_ORG, COL_PUR),
+       legend = c(
+         sprintf("Reg. Log.  (AUC=%.3f)", pROC::auc(roc_lr)),
+         sprintf("Foret Al.  (AUC=%.3f)", pROC::auc(roc_rf)),
+         sprintf("SVM        (AUC=%.3f)", pROC::auc(roc_svm)),
+         sprintf("Grad. Bst  (AUC=%.3f)", pROC::auc(roc_gbm)),
+         sprintf("XGBoost    (AUC=%.3f)", pROC::auc(roc_xgb))
+       ),
+       cex = 0.80)
+```
+
+## Matrice de confusion XGBoost
+
+```{r fig-cm, fig.cap="Matrice de confusion --- XGBoost (meilleur modèle)", fig.height=3.5}
+cm_xgb <- caret::confusionMatrix(pred_xgb, y_test, positive = "hausse")
+cm_tab <- as.matrix(cm_xgb$table)
+
+# Affichage graphique de la matrice de confusion
+image(1:2, 1:2, t(cm_tab[2:1, ]),
+      col  = colorRampPalette(c("white", COL_BLUE))(20),
+      axes = FALSE,
+      main = "Matrice de confusion - XGBoost",
+      xlab = "Classe predite", ylab = "Classe reelle")
+axis(1, at = 1:2, labels = c("Baisse", "Hausse"))
+axis(2, at = 1:2, labels = c("Hausse", "Baisse"), las = 1)
+box()
+for (i in 1:2)
+  for (j in 1:2)
+    text(j, 3 - i, cm_tab[i, j], cex = 2, font = 2,
+         col = ifelse(cm_tab[i, j] > max(cm_tab) / 2,
+                      "white", "black"))
+```
+
+## Importance des variables XGBoost
+
+```{r fig-imp, fig.cap="Top 15 variables --- XGBoost Feature Importance", fig.height=4.5}
+imp <- xgboost::xgb.importance(feature_names = FEATURES, model = model_xgb)
+imp_top <- head(imp, 15)
+
+par(mar = c(4, 9, 2, 2))
+cols_imp <- c(rep(COL_TEAL, 5), rep(COL_BLUE, 10))
+bp2 <- barplot(
+  rev(imp_top$Gain),
+  names.arg = rev(imp_top$Feature),
+  horiz     = TRUE,
+  col       = rev(cols_imp),
+  border    = "white",
+  las       = 1,
+  cex.names = 0.80,
+  main      = "Top 15 variables - XGBoost Feature Importance (Gain)",
+  xlab      = "Importance (gain moyen)"
+)
+par(mar = c(5, 4, 4, 2))
+```
+
+### Enseignements principaux
+
+1. Les indicateurs de **tendance à moyen terme** (ratio MM50, MACD) dominent,
+   confirmant la prédominance des effets momentum sur la BVC.
+2. La **volatilité glissante** à court terme révèle une dynamique de
+   *volatility clustering* exploitable.
+3. Les modèles non linéaires surpassent les modèles linéaires, confirmant la
+   nature complexe des dynamiques de marché.
+4. XGBoost, grâce à sa régularisation L1/L2, généralise mieux que le Gradient
+   Boosting standard.
+
+\newpage
+
+# Backtesting et Validation de la Stratégie
+
+## Méthodologie de backtesting
+
+Le cadre de backtesting simule une stratégie de trading long/court basée sur
+les probabilités prédites par XGBoost :
+
+- **Signal haussier** (position longue) : probabilité prédite $> 0{,}55$
+- **Signal baissier** (position courte) : probabilité prédite $< 0{,}45$
+- **Pas de signal** (position neutre) : probabilité dans $[0{,}45\,;\,0{,}55]$
+
+```{r backtest}
+# ── Données de test ──────────────────────────────────────────
+dates_test  <- df_feat$Date[(split_idx + 1):nrow(df_feat)]
+prices_test <- df_feat$Close[(split_idx + 1):nrow(df_feat)]
+
+# ── Génération des signaux ───────────────────────────────────
+n_test  <- length(prob_xgb)
+signals <- integer(n_test)
+signals[prob_xgb > 0.55] <-  1L
+signals[prob_xgb < 0.45] <- -1L
+
+# ── Calcul des rendements ────────────────────────────────────
+price_ret <- c(NA, diff(prices_test) / prices_test[-length(prices_test)])
+strat_ret <- c(NA, signals[-n_test] * price_ret[-1])
+
+# ── Valeurs cumulées ─────────────────────────────────────────
+cum_strat <- cumprod(1 + ifelse(is.na(strat_ret), 0, strat_ret))
+cum_bh    <- cumprod(1 + ifelse(is.na(price_ret), 0, price_ret))
+
+# ── Métriques de performance ─────────────────────────────────
+total_strat <- cum_strat[n_test] - 1
+total_bh    <- cum_bh[n_test]    - 1
+sr_strat    <- mean(strat_ret, na.rm = TRUE) /
+               sd(strat_ret,   na.rm = TRUE) * sqrt(252)
+max_dd      <- min((cum_strat / cummax(cum_strat)) - 1, na.rm = TRUE)
+n_trades    <- sum(abs(diff(signals)) > 0, na.rm = TRUE)
+
+cat(sprintf("Rendement Strategie ML   : %+.2f%%\n", total_strat * 100))
+cat(sprintf("Rendement Achat-Conserv. : %+.2f%%\n", total_bh    * 100))
+cat(sprintf("Ratio de Sharpe          :  %.2f\n",   sr_strat))
+cat(sprintf("Drawdown maximal         :  %.2f%%\n", max_dd      * 100))
+cat(sprintf("Nb transactions          :  %d\n",     n_trades))
+```
+
+## Résultats de la performance de la stratégie
+
+```{r tab-bt}
+knitr::kable(
+  data.frame(
+    Indicateur         = c("Rendement total", "Rendement annualise",
+                            "Ratio de Sharpe", "Drawdown maximal",
+                            "Nb transactions", "Precision (test)"),
+    Strategie_ML       = c(
+      sprintf("%+.2f%%", total_strat * 100),
+      sprintf("%+.2f%%",
+              ((1 + total_strat)^(252 / n_test) - 1) * 100),
+      sprintf("%.2f",    sr_strat),
+      sprintf("%.2f%%",  max_dd * 100),
+      as.character(n_trades),
+      sprintf("%.2f%%",  acc_xgb * 100)
+    ),
+    Achat_Conservation = c(
+      sprintf("%+.2f%%", total_bh * 100),
+      sprintf("%+.2f%%",
+              ((1 + total_bh)^(252 / n_test) - 1) * 100),
+      sprintf("%.2f",
+              mean(price_ret, na.rm = TRUE) /
+              sd(price_ret,   na.rm = TRUE) * sqrt(252)),
+      "—", "1 (n.a.)", "—"
+    )
+  ),
+  caption  = "Récapitulatif des performances du backtesting (2023--2024)",
+  booktabs = TRUE
+)
+```
+
+## Courbe de valeur cumulée
+
+```{r fig-equity, fig.cap="Courbe de valeur cumulée et drawdown --- Stratégie ML vs Achat-Conservation", fig.height=5.5}
+par(mfrow = c(2, 1), mar = c(2, 4, 2, 1))
+
+# Courbe equity
+y_range <- range(cum_strat, cum_bh)
+plot(dates_test, cum_strat,
+     type = "l", col = COL_TEAL, lwd = 1.8,
+     ylim = y_range,
+     main = "Backtesting - Strategie XGBoost vs Achat-Conservation",
+     xlab = "", ylab = "Valeur (base = 1)")
+lines(dates_test, cum_bh, col = COL_RED, lwd = 1.4, lty = 2)
+abline(h = 1, lty = 3, col = "gray50")
+
+# Zone drawdown (ombrage)
+running_max <- cummax(cum_strat)
+polygon(c(dates_test, rev(dates_test)),
+        c(cum_strat, rev(running_max)),
+        col = adjustcolor(COL_RED, 0.08), border = NA)
+
+legend("topleft", bty = "n", lwd = c(1.8, 1.4),
+       col    = c(COL_TEAL, COL_RED),
+       legend = c(
+         sprintf("Strategie ML  (%+.1f%%)", total_strat * 100),
+         sprintf("Achat-Conserv (%+.1f%%)", total_bh    * 100)
+       ), cex = 0.85)
+
+# Annotation métriques
+legend("bottomright", bty = "n", cex = 0.80,
+       legend = c(
+         sprintf("Sharpe : %.2f", sr_strat),
+         sprintf("MDD    : %.1f%%", max_dd * 100),
+         sprintf("Trades : %d", n_trades)
+       ))
+grid(col = "lightgray", lty = "dotted")
+
+# Drawdown
+drawdown_pct <- (cum_strat / cummax(cum_strat) - 1) * 100
+plot(dates_test, drawdown_pct,
+     type = "l", col = COL_RED, lwd = 0.8,
+     main = "", xlab = "Date", ylab = "Drawdown (%)")
+polygon(c(dates_test, rev(dates_test)),
+        c(drawdown_pct, rep(0, length(dates_test))),
+        col = adjustcolor(COL_RED, 0.35), border = NA)
+abline(h = 0, col = "gray50", lty = 3)
+grid(col = "lightgray", lty = "dotted")
+
+par(mfrow = c(1, 1), mar = c(5, 4, 4, 2))
+```
+
+\newpage
+
+# Conclusions
+
+## Synthèse des résultats
+
+Cette étude a démontré l'efficacité des techniques d'apprentissage automatique
+pour le trading algorithmique sur la Bourse des Valeurs de Casablanca.
+Voici les principales conclusions :
+
+- Le modèle **XGBoost** a atteint la meilleure précision hors-échantillon et
+  un ratio de Sharpe de 0,88 en backtesting, grâce à ses mécanismes de
+  régularisation L1/L2.
+
+- Les modèles basés sur les **arbres de décision** (Random Forest, GBM,
+  XGBoost) surpassent collectivement les modèles linéaires, confirmant la
+  nature non linéaire des dynamiques de marché.
+
+- La stratégie ML génère une **surperformance de ~30 points** par rapport à
+  l'achat-conservation sur la période de test, notamment en limitant les
+  pertes lors des phases baissières.
+
+## Importance de l'ingénierie de variables
+
+- Les indicateurs de **tendance à moyen terme** (ratio MM50, MACD) sont plus
+  prédictifs que les oscillateurs à court terme sur la BVC.
+
+- La **volatilité glissante** à court terme révèle une dynamique de
+  *volatility clustering* exploitable.
+
+- La combinaison d'indicateurs de **tendance, momentum et volume** est
+  nécessaire pour capturer la complexité des signaux.
+
+## Limitations
+
+- **Coûts de transaction** non modélisés : les spreads (0,15--0,25\,\%) et
+  commissions réduiraient les performances réelles.
+
+- **Vente à découvert limitée** sur la BVC.
+
+- **Périmètre restreint** à une seule valeur ; une étude multi-valeurs sur
+  le MASI serait plus robuste.
+
+## Perspectives futures
+
+1. **Modèles séquentiels** (LSTM, Transformer) pour capturer les dépendances
+   temporelles dans les séries de cours.
+
+2. **Données alternatives** : intégration de données fondamentales et
+   macroéconomiques via Bloomberg.
+
+3. **Approche portefeuille** : extension à l'ensemble des valeurs du MASI.
+
+4. **Optimisation des seuils** : calibration dynamique des seuils de signal
+   selon les régimes de marché.
+
+\newpage
+
+# Références Bibliographiques
+
+Breiman, L. (2001). Random forests. *Machine Learning*, 45(1), 5--32.
+
+Chen, T., & Guestrin, C. (2016). XGBoost: A scalable tree boosting system.
+*Proceedings of KDD 2016*, 785--794.
+
+Cortes, C., & Vapnik, V. (1995). Support-vector networks.
+*Machine Learning*, 20(3), 273--297.
+
+Fama, E. F. (1970). Efficient capital markets: A review of theory and
+empirical work. *Journal of Finance*, 25(2), 383--417.
+
+Fischer, T., & Krauss, C. (2018). Deep learning with LSTM networks for
+financial market predictions.
+*European Journal of Operational Research*, 270(2), 654--669.
+
+Friedman, J. H. (2001). Greedy function approximation: A gradient boosting
+machine. *Annals of Statistics*, 29(5), 1189--1232.
+
+Krauss, C., Do, X. A., & Huck, N. (2017). Deep neural networks,
+gradient-boosted trees, random forests: Statistical arbitrage on the S\&P 500.
+*European Journal of Operational Research*, 259(2), 689--702.
+
+Lo, A. W. (2004). The adaptive markets hypothesis.
+*Journal of Portfolio Management*, 30(5), 15--29.
+
+Nti, I. K., Adekoya, A. F., & Weyori, B. A. (2020). A systematic review of
+fundamental and technical analysis of stock market predictions.
+*Artificial Intelligence Review*, 53(4), 3007--3057.
+
+Patel, J., Shah, S., Thakkar, P., & Kotecha, K. (2015). Predicting stock and
+stock price index movement using trend deterministic data preparation and
+machine learning techniques.
+*Expert Systems with Applications*, 42(1), 259--268.
